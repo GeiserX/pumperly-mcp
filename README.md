@@ -88,6 +88,14 @@ To use your own Pumperly instance, add `PUMPERLY_URL` to the environment (`"env"
 - [Usage](https://github.com/GeiserX/pumperly-mcp/blob/main/docs/usage.md): tools, resources, the request flow, testing with the Inspector
 - [Related projects](https://github.com/GeiserX/pumperly-mcp/blob/main/docs/related.md): the Pumperly family, other MCP servers, registry listings
 
+## Support this project
+
+**Disclosure.** The referrals hub and [CashPilot](https://github.com/GeiserX/CashPilot) include affiliate and referral links: if you sign up through them, the maintainer earns a commission at no extra cost to you.
+
+- Every GeiserX hosting and referral offer is on [geiserx.github.io/referrals](https://geiserx.github.io/referrals/).
+- [CashPilot](https://github.com/GeiserX/CashPilot) runs passive-income apps on hardware you already have. What it earns depends on your country, ISP and hardware.
+- A star on GitHub helps other people find the project. You can also back the work on [GitHub Sponsors](https://github.com/sponsors/geiserx), [Patreon](https://www.patreon.com/geiser) or [Buy Me a Coffee](https://www.buymeacoffee.com/geiser).
+
 ## License
 
 [GPL-3.0-or-later](https://github.com/GeiserX/pumperly-mcp/blob/main/LICENSE)
