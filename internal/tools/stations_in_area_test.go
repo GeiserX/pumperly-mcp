@@ -51,3 +51,33 @@ func TestParseBBox(t *testing.T) {
 		}
 	}
 }
+
+func TestGetStationsInArea_reports_capped_search(t *testing.T) {
+	for _, tc := range []struct {
+		name, body string
+		truncated  bool
+	}{
+		{"capped", `{"truncated":true,` + strings.TrimPrefix(strings.TrimSpace(nearestFixture), "{"), true},
+		{"absent", nearestFixture, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			api := newFakeAPI(t, map[string]string{"GET /api/stations": tc.body})
+			_, h := NewGetStationsInArea(api.client())
+			res := as[map[string]any](t, call(t, h, map[string]any{"bbox": "-3.75,40.38,-3.65,40.45", "fuel": "B7"}))
+			if tc.truncated {
+				note, _ := res["note"].(string)
+				if res["truncated"] != true || !strings.Contains(note, "smaller") {
+					t.Errorf("missing capped-search warning: %v", res)
+				}
+			} else if _, flag := res["truncated"]; flag || res["note"] != nil {
+				t.Errorf("reported truncation without the API flag: %v", res)
+			}
+		})
+	}
+	tool, _ := NewGetStationsInArea(nil)
+	for _, key := range []string{"stations", "truncated", "note"} {
+		if tool.OutputSchema.Properties[key] == nil {
+			t.Errorf("missing area result property %q", key)
+		}
+	}
+}

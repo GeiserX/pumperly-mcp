@@ -25,7 +25,7 @@ func NewCheapestFuelOnRoute(c *client.Client) (mcp.Tool, server.ToolHandlerFunc)
 		mcp.WithDescription("Plan a drive and find where to fill up: routes from origin to destination, then lists the stations within corridor_km of the route, cheapest first, with each one's km from the start. "+
 			"Ends can be place names (\"Madrid\", \"Valencia\"), \"lat,lon\" text or coordinates. "+
 			"Prices are per litre (per kg for CNG, LNG and H2, per kWh for EV) in local currency; cross-border trips mix currencies, see pumperly://exchange-rates. "+
-			"Uses two of the API's 30 route searches per minute."),
+			"Uses two of the API's 30 route searches per minute. When the API capped the corridor search, the result has truncated: true and a note."),
 		fuelParam(),
 		mcp.WithNumber("corridor_km", mcp.Min(0.5), mcp.Max(50), mcp.DefaultNumber(2.0),
 			mcp.Description("How far off the route a station may be, in km, 0.5 to 50. Default 2 (a short detour).")),
