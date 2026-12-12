@@ -11,7 +11,7 @@ func TestFindNearestStations_sends_exact_query_and_defaults(t *testing.T) {
 	res := as[StationList](t, call(t, h, map[string]any{"lat": 40.4168, "lon": -3.7038, "fuel": "B7"}))
 
 	q := api.last(t, "/api/stations/nearest").Query
-	for k, want := range map[string]string{"lat": "40.4168", "lon": "-3.7038", "fuel": "B7", "radius_km": "10", "limit": "5"} {
+	for k, want := range map[string]string{"lat": "40.4168", "lon": "-3.7038", "fuel": "B7", "radius_km": "10", "limit": "50"} {
 		if q[k] != want {
 			t.Errorf("%s = %q, want %q", k, q[k], want)
 		}
@@ -104,4 +104,34 @@ func TestFindNearestStations_rejects_a_non_geojson_answer(t *testing.T) {
 	api := newFakeAPI(t, map[string]string{"GET /api/stations/nearest": `[{"name":"x"}]`})
 	_, h := NewFindNearestStations(api.client())
 	wantError(t, call(t, h, map[string]any{"lat": 40.0, "lon": -3.0, "fuel": "B7"}), "not a station list")
+}
+
+func TestNearestPricesAcrossCurrencies(t *testing.T) {
+	for _, tc := range []struct {
+		name, conversion, want string
+	}{
+		{"converted", `,"priceEur":1.899`, "EUR"},
+		{"missing", "", "CHF"},
+		{"null", `,"priceEur":null`, "CHF"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body := `{"type":"FeatureCollection","features":[
+				{"properties":{"name":"Station A","currency":"CHF","price":1.749,"distanceKm":1` + tc.conversion + `}},
+				{"properties":{"name":"Station B","currency":"EUR","price":1.799,"priceEur":1.799,"distanceKm":2}},
+				{"properties":{"name":"Station C","distanceKm":3}}
+			]}`
+			api := newFakeAPI(t, map[string]string{"GET /api/stations/nearest": body})
+			_, h := NewFindNearestStations(api.client())
+			res := as[StationList](t, call(t, h, map[string]any{"lat": 1, "lon": 2, "fuel": "B7", "sort_by": "price", "limit": 1}))
+			if q := api.last(t, "/api/stations/nearest").Query; q["sort"] != "price" || q["limit"] != "50" {
+				t.Errorf("query = %v", q)
+			}
+			if (res.PriceRankingNote != "") != (tc.want == "CHF") {
+				t.Errorf("unexpected ranking note %q", res.PriceRankingNote)
+			}
+			if res.Found != 3 || len(res.Prices) != 2 || len(res.Stations) != 1 || res.Stations[0].Currency != tc.want {
+				t.Errorf("list = %+v, want %s first", res, tc.want)
+			}
+		})
+	}
 }
