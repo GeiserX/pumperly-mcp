@@ -10,6 +10,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -30,7 +31,7 @@ type HTTPOptions struct {
 }
 
 // NewHTTPServer returns an http.Server serving MCP on /mcp. The SDK handler
-// runs stateless and sits behind, in order: a bearer-token check, a request
+// runs stateless and sits behind CORS, a bearer-token check, a request
 // body cap and cross-origin protection. The SDK itself adds a Host check
 // against DNS rebinding on loopback connections.
 //
@@ -71,9 +72,32 @@ func NewHTTPHandler(s *server.MCPServer, opts HTTPOptions) (http.Handler, error)
 	if opts.AuthToken != "" {
 		h = requireBearer(h, opts.AuthToken)
 	}
+	if len(opts.AllowedOrigins) > 0 {
+		h = allowBrowserOrigins(h, slices.Clone(opts.AllowedOrigins))
+	}
 	mux := http.NewServeMux()
 	mux.Handle("/mcp", h)
 	return mux, nil
+}
+
+// Browsers send preflight without a bearer token. Actual requests still go
+// through authentication and cross-origin protection.
+func allowBrowserOrigins(next http.Handler, origins []string) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Add("Vary", "Origin")
+		if origin := r.Header.Get("Origin"); origin != "" && slices.Contains(origins, origin) {
+			h.Set("Access-Control-Allow-Origin", origin)
+			h.Set("Access-Control-Expose-Headers", "Mcp-Session-Id")
+			if r.Method == http.MethodOptions && r.Header.Get("Access-Control-Request-Method") != "" {
+				h.Set("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
+				h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type, Mcp-Session-Id, Mcp-Protocol-Version, Last-Event-ID, Mcp-Method, Mcp-Name")
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // IsLoopback reports whether a listen address only accepts local
