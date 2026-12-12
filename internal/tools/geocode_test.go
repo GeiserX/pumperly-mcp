@@ -33,6 +33,14 @@ func TestGeocode_null_fields_are_omitted(t *testing.T) {
 	}
 }
 
+func TestGeocode_limit_schema(t *testing.T) {
+	tool, _ := NewGeocode(nil)
+	limit, ok := tool.InputSchema.Properties["limit"].(map[string]any)
+	if !ok || limit["maximum"] != 5 {
+		t.Errorf("limit schema = %v, want maximum 5", tool.InputSchema.Properties["limit"])
+	}
+}
+
 func TestGeocode_rejects_bad_input(t *testing.T) {
 	api := newFakeAPI(t, nil)
 	_, h := NewGeocode(api.client())
@@ -48,6 +56,7 @@ func TestGeocode_rejects_bad_input(t *testing.T) {
 		"blank query": {map[string]any{"query": "  "}, "1 to 200 characters"},
 		"long query":  {map[string]any{"query": string(long)}, "1 to 200 characters"},
 		"lat only":    {map[string]any{"query": "x", "lat": 1.0}, "both lat and lon"},
+		"limit 6":     {map[string]any{"query": "x", "limit": 6}, "limit must be between 1 and 5"},
 		"limit 0":     {map[string]any{"query": "x", "limit": 0}, "limit must be between"},
 	} {
 		t.Run(name, func(t *testing.T) { wantError(t, call(t, h, tc.args), tc.want) })
