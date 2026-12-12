@@ -49,7 +49,7 @@ type StationList struct {
 	// SortBy is how Stations are ordered: price (cheapest first, unpriced
 	// last), distance or route (along the route).
 	SortBy           string `json:"sort_by" jsonschema:"enum=price,enum=distance,enum=route"`
-	PriceRankingNote string `json:"price_ranking_note,omitempty"`
+	PriceRankingNote string `json:"price_ranking_note,omitempty" jsonschema:"How prices in different currencies were ranked, when they could not all be compared in EUR"`
 	// Found counts API candidates before the display limit.
 	Found    int            `json:"found"`
 	Returned int            `json:"returned"`
