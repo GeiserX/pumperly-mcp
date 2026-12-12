@@ -3,6 +3,7 @@ package client
 import (
 	"context"
 	"errors"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -547,5 +548,45 @@ func TestFindNearestStations_formats_numbers_exactly(t *testing.T) {
 
 	if _, err := New(srv.URL).FindNearestStations(context.Background(), 40.4168, -3.7038, "B7", 2.5, 7); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestGeocodeErrorsOmitQuery(t *testing.T) {
+	var logs strings.Builder
+	defer log.SetOutput(log.Writer())
+	log.SetOutput(&logs)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusBadRequest)
+		w.Write([]byte(`{"error":"Invalid request ` + r.URL.RequestURI() + `"}`))
+	}))
+	defer srv.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	lat := 12.34567
+	for _, tc := range []struct {
+		name, base string
+		ctx        context.Context
+	}{
+		{"cancelled", srv.URL, ctx},
+		{"invalid base", "://", context.Background()},
+		{"echoed URL", srv.URL, context.Background()},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			logs.Reset()
+			_, err := New(tc.base).Geocode(tc.ctx, "PrivatePlace", &lat, nil)
+			if err == nil {
+				t.Fatal("expected request to fail")
+			}
+			for _, part := range []string{"?", "lat=", "12.34567", "q=", "PrivatePlace"} {
+				if strings.Contains(logs.String(), part) || strings.Contains(err.Error(), part) {
+					t.Errorf("query leaked in log %q or error %q", logs.String(), err)
+					break
+				}
+			}
+			if tc.ctx.Err() != nil && !strings.Contains(logs.String(), srv.URL+"/api/geocode") {
+				t.Errorf("missing endpoint in log %q", logs.String())
+			}
+		})
 	}
 }
