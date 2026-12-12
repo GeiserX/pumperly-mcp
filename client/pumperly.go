@@ -122,11 +122,29 @@ func (c *Client) do(req *http.Request) ([]byte, error) {
 	return b, nil
 }
 
+// transportCause names why the request failed (TLS, refused connection,
+// proxy) without the URL: *url.Error adds the URL, so log only what it wraps,
+// and drop any text that still looks like it carries a query string.
+func transportCause(err error) string {
+	var ue *url.Error
+	if errors.As(err, &ue) {
+		err = ue.Err
+	}
+	if err == nil {
+		return "unknown error"
+	}
+	msg := err.Error()
+	if strings.Contains(msg, "?") || strings.Contains(msg, "=") {
+		return "detail withheld"
+	}
+	return msg
+}
+
 // Log only the operation and endpoint. Transport errors may embed the
 // complete request URL, including coordinates or an address.
 func transportError(req *http.Request, err error) error {
 	u := req.URL
-	log.Printf("pumperly api request failed: %s %s://%s%s", req.Method, u.Scheme, u.Host, u.EscapedPath())
+	log.Printf("pumperly api request failed: %s %s://%s%s: %s", req.Method, u.Scheme, u.Host, u.EscapedPath(), transportCause(err))
 	if errors.Is(err, context.Canceled) {
 		return errors.New("the request was cancelled")
 	}
