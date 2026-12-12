@@ -55,7 +55,7 @@ dockers:
   # ------------- amd64 -------------
   - image_templates:
       - "drumsergio/pumperly-mcp:{{ .Tag }}-amd64"
-      - "drumsergio/pumperly-mcp:latest-amd64"
+      - "{{ if not .Prerelease }}drumsergio/pumperly-mcp:latest-amd64{{ end }}"
     dockerfile: Dockerfile
     goos:   linux
     goarch: amd64
@@ -76,7 +76,7 @@ dockers:
   # ------------- arm64 -------------
   - image_templates:
       - "drumsergio/pumperly-mcp:{{ .Tag }}-arm64"
-      - "drumsergio/pumperly-mcp:latest-arm64"
+      - "{{ if not .Prerelease }}drumsergio/pumperly-mcp:latest-arm64{{ end }}"
     dockerfile: Dockerfile
     goos:   linux
     goarch: arm64
@@ -102,6 +102,7 @@ docker_manifests:
       - 'drumsergio/pumperly-mcp:{{ .Tag }}-amd64'
       - 'drumsergio/pumperly-mcp:{{ .Tag }}-arm64'
   - name_template: 'drumsergio/pumperly-mcp:latest'
+    skip_push: auto
     image_templates:
       - 'drumsergio/pumperly-mcp:latest-amd64'
       - 'drumsergio/pumperly-mcp:latest-arm64'
