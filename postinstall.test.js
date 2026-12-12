@@ -126,9 +126,18 @@ test("download reports a rejected CONNECT for lowercase and npm proxy settings",
   const proxy = http.createServer();
   proxy.on("connect", (req, socket) => socket.end("HTTP/1.1 407 Proxy Authentication Required\r\n\r\n"));
   const via = await listen(t, proxy);
-  for (const name of ["https_proxy", "npm_config_https_proxy"]) {
+  for (const name of ["https_proxy", "npm_config_https_proxy", "npm_config_proxy"]) {
     await assert.rejects(downloadWithEnv(`https://${via}/archive`, os.devNull, {
       [name]: `http://${via}`,
     }), /proxy CONNECT failed: HTTP 407/);
   }
+});
+
+test("download names the proxy when it cannot be reached", async (t) => {
+  const closed = http.createServer();
+  const via = await listen(t, closed);
+  await new Promise((resolve) => closed.close(resolve));
+  await assert.rejects(downloadWithEnv(`https://${via}/archive`, os.devNull, {
+    HTTPS_PROXY: `http://${via}`,
+  }), /proxy connection failed/);
 });
