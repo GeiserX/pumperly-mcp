@@ -88,7 +88,7 @@ function bypassProxy(target) {
 
 // Each redirect gets its own agent so the next host can have a different bypass rule.
 function downloadAgent(target) {
-  const value = process.env.HTTPS_PROXY || process.env.https_proxy || process.env.npm_config_https_proxy;
+  const value = process.env.HTTPS_PROXY || process.env.https_proxy || process.env.npm_config_https_proxy || process.env.npm_config_proxy;
   if (!value || bypassProxy(target)) return false;
 
   let proxy;
@@ -104,7 +104,7 @@ function downloadAgent(target) {
     throw new Error("invalid HTTPS proxy URL");
   }
   if (proxy.protocol !== "http:" && proxy.protocol !== "https:") {
-    throw new Error("expected an HTTP or HTTPS proxy");
+    throw new Error("proxy URL must start with http:// or https://");
   }
 
   const transport = proxy.protocol === "https:" ? https : http;
@@ -114,7 +114,7 @@ function downloadAgent(target) {
       method: "CONNECT", path: authority, headers, agent: false, timeout: REQUEST_TIMEOUT_MS,
     });
     req.on("timeout", () => req.destroy(new Error("proxy CONNECT timed out")));
-    req.on("error", done);
+    req.on("error", (e) => done(new Error(`proxy connection failed: ${e.message}`)));
     req.on("connect", (res, socket, head) => {
       if (res.statusCode !== 200) {
         socket.destroy();

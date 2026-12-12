@@ -39,7 +39,7 @@ Every tool only reads, so there is no read-only switch to set.
 
 The npm package downloads the release binary for your platform, checks its SHA-256 against the checksums shipped in the package, and runs it over stdio. It needs Node.js 18 or later.
 
-If your network requires a proxy, set `HTTPS_PROXY`, `https_proxy` or `npm_config_https_proxy` to an HTTP or HTTPS proxy URL (checked in that order). The downloader uses CONNECT during installation and on first run. Set `NO_PROXY` or `no_proxy` to a comma-separated list of hosts or domains, optionally with ports, to bypass the proxy. The downloader checks each redirect separately.
+If your network requires a proxy, set `HTTPS_PROXY`, `https_proxy`, `npm_config_https_proxy` or `npm_config_proxy` (what `npm config set https-proxy` and `npm config set proxy` set) to an HTTP or HTTPS proxy URL (checked in that order). The downloader uses CONNECT during installation and on first run. Set `NO_PROXY` or `no_proxy` to a comma-separated list of hosts or domains, optionally with ports, to bypass the proxy. The downloader checks each redirect separately.
 
 Claude Code:
 
