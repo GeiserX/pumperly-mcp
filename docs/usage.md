@@ -11,7 +11,11 @@
 | `find_route_stations` | `geometry` (GeoJSON LineString), `fuel`, `corridor_km` (default 5), `limit`, `sort_by` | Stations along the route |
 | `geocode` | `query`, optional `lat`/`lon` to bias, `limit` | Places with coordinates |
 
-Every station list carries the min, median and max price per currency, how many stations matched and how many were returned. Every tool is read-only, returns `structuredContent` that matches its `outputSchema`, and the same JSON as text for older clients. `fuel` is one of the 16 codes in `pumperly://fuel-types`.
+Each station list reports `found` and per-currency price summaries for the API candidates before the display `limit`. `returned` counts the stations shown. Nearby searches request up to 50 candidates in the requested order, so more stations may match the radius. Older APIs always supply the nearest candidates.
+
+Price sorting uses EUR conversions while showing original prices. If any priced station lacks a conversion, stations are grouped by currency and ranked by local price within each group. Groups come in order of their nearest priced station or first priced stop along the route, with ties broken by currency code. Unpriced stations come last.
+
+Every tool is read-only, returns `structuredContent` that matches its `outputSchema`, and the same JSON as text for older clients. `fuel` is one of the 16 codes in `pumperly://fuel-types`.
 
 | Resource | What it holds |
 |---|---|

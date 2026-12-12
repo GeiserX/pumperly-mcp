@@ -17,7 +17,7 @@ func NewFindNearestStations(c *client.Client) (mcp.Tool, server.ToolHandlerFunc)
 	opts := append(readOnlyTool("Find nearest fuel or EV stations"),
 		mcp.WithDescription("Find the fuel stations or EV chargers closest to a point, with current prices. "+
 			"Give the point as lat and lon, or as a place name in near (geocoded for you). "+
-			"sort_by=distance (default) returns the nearest; sort_by=price returns the cheapest among the 50 nearest within the radius. "+
+			"sort_by=distance (default) returns the nearest; sort_by=price requests the cheapest within the radius. Older APIs return up to 50 nearest candidates for local ranking. "+
 			"Prices are per litre (per kg for CNG, LNG and H2, per kWh for EV) in the station's local currency. "+
 			"Covers about 40 countries, mostly in Europe; pumperly://stats lists them."),
 		mcp.WithNumber("lat", mcp.Min(-90), mcp.Max(90),
@@ -59,13 +59,8 @@ func NewFindNearestStations(c *client.Client) (mcp.Tool, server.ToolHandlerFunc)
 			return toolError(err)
 		}
 
-		// The API returns the nearest N. To find the cheapest, ask for all
-		// it will give and sort here.
-		fetch := limit
-		if sortBy == "price" {
-			fetch = upstreamMaxNearest
-		}
-		body, err := c.FindNearestStations(ctx, center.Lat, center.Lon, fuel, radiusKm, fetch)
+		// Count and summarise the full candidate set before the display limit.
+		body, err := c.FindNearestStationsSorted(ctx, center.Lat, center.Lon, fuel, radiusKm, upstreamMaxNearest, sortBy)
 		if err != nil {
 			return toolError(err)
 		}

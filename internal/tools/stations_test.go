@@ -55,3 +55,14 @@ func TestNewStationList_sorts_then_limits(t *testing.T) {
 		t.Errorf("list = %+v", l)
 	}
 }
+
+func TestPriceFallbackGroupsByNearestCurrency(t *testing.T) {
+	list := newStationList([]Station{
+		{Currency: "CHF", Price: f(1.749), RouteKm: f(3)},
+		{Currency: "EUR", Price: f(1.899), RouteKm: f(1)},
+		{Currency: "EUR", Price: f(1.799), RouteKm: f(2)},
+	}, "B7", "price", 1)
+	if got := list.Stations[0]; got.Currency != "EUR" || *got.Price != 1.799 {
+		t.Errorf("first station = %+v", got)
+	}
+}
