@@ -3,9 +3,10 @@ module github.com/geiserx/pumperly-mcp
 go 1.25.5
 
 // go1.27.3 and later reject certificates from the eight compromised eMudhra
-// (emSign) intermediates. go1.27.4 fixes the net/http crash GO-2026-6859.
+// (emSign) intermediates. go1.27.4 fixes the net/http crash GO-2026-6859; go1.27.5 fixes GO-2026-7038,
+// GO-2026-7049, GO-2026-7051 and GO-2026-7052 (net/http, http2, encoding/json).
 // setup-go builds CI and the release binaries with this version.
-toolchain go1.27.4
+toolchain go1.27.5
 
 require (
 	github.com/joho/godotenv v1.5.1
