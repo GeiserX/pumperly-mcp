@@ -18,6 +18,7 @@ const os = require("os");
 const path = require("path");
 const http = require("http");
 const https = require("https");
+const net = require("net");
 const tls = require("tls");
 
 const VERSION = require("./package.json").version;
@@ -110,8 +111,12 @@ function downloadAgent(target) {
   const transport = proxy.protocol === "https:" ? https : http;
   const agent = new https.Agent();
   agent.createConnection = (options, done) => {
+    // The Host header names the destination; an HTTPS proxy's own certificate
+    // must be checked against the proxy's name instead.
+    const tlsName = proxy.protocol === "https:" && !net.isIP(proxy.hostname.replace(/^\[|\]$/g, ""))
+      ? { servername: proxy.hostname } : {};
     const req = transport.request(proxy.origin, {
-      method: "CONNECT", path: authority, headers, agent: false, timeout: REQUEST_TIMEOUT_MS,
+      method: "CONNECT", path: authority, headers, agent: false, timeout: REQUEST_TIMEOUT_MS, ...tlsName,
     });
     req.on("timeout", () => req.destroy(new Error("proxy CONNECT timed out")));
     req.on("error", (e) => done(new Error(`proxy connection failed: ${e.message}`)));
