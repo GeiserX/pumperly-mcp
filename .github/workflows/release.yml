@@ -153,9 +153,16 @@ jobs:
       - run: npm version "${GITHUB_REF_NAME#v}" --no-git-tag-version --allow-same-version
       - name: The package ships checksums.txt
         run: npm pack --dry-run --json | node -e 'const p=JSON.parse(require("fs").readFileSync(0))[0]; if(!p.files.some(f=>f.path==="checksums.txt")){console.error("checksums.txt is not in the package");process.exit(1)}'
-      - run: npm publish --loglevel verbose
+      - name: Publish (a prerelease goes to the next dist-tag, never latest)
+        run: |
+          case "$GITHUB_REF_NAME" in
+            *-*) npm publish --tag next --loglevel verbose ;;
+            *) npm publish --loglevel verbose ;;
+          esac
 
   mcp-registry:
+    # The registry shows one current version; a prerelease must not replace it.
+    if: ${{ !contains(github.ref_name, '-') }}
     needs: npm-publish
     permissions:
       contents: read
