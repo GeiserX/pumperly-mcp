@@ -12,9 +12,9 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"os"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 	"unicode"
 
@@ -82,7 +82,7 @@ func (c *Client) buildURL(path string, q url.Values) string {
 func (c *Client) doGet(ctx context.Context, path string, q url.Values) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.buildURL(path, q), nil)
 	if err != nil {
-		return nil, fmt.Errorf("build request: %w", err)
+		return nil, errors.New("could not build the Pumperly API request")
 	}
 	return c.do(req)
 }
@@ -94,7 +94,7 @@ func (c *Client) doPost(ctx context.Context, path string, body any) ([]byte, err
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.buildURL(path, nil), bytes.NewReader(b))
 	if err != nil {
-		return nil, fmt.Errorf("build request: %w", err)
+		return nil, errors.New("could not build the Pumperly API request")
 	}
 	req.Header.Set("Content-Type", "application/json")
 	return c.do(req)
@@ -105,7 +105,7 @@ func (c *Client) do(req *http.Request) ([]byte, error) {
 	req.Header.Set("Accept", "application/json")
 	resp, err := c.hc.Do(req)
 	if err != nil {
-		return nil, transportError(err)
+		return nil, transportError(req, err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 400 {
@@ -114,7 +114,7 @@ func (c *Client) do(req *http.Request) ([]byte, error) {
 	}
 	b, err := io.ReadAll(io.LimitReader(resp.Body, MaxResponseBytes+1))
 	if err != nil {
-		return nil, transportError(err)
+		return nil, transportError(req, err)
 	}
 	if len(b) > MaxResponseBytes {
 		return nil, ErrResponseTooLarge
@@ -122,11 +122,11 @@ func (c *Client) do(req *http.Request) ([]byte, error) {
 	return b, nil
 }
 
-// transportError keeps the full cause in the server log (stderr) and returns
-// a short message without the request URL or address, so the configured
-// instance URL never reaches the model.
-func transportError(err error) error {
-	log.Printf("pumperly api request failed: %v", err)
+// Log only the operation and endpoint. Transport errors may embed the
+// complete request URL, including coordinates or an address.
+func transportError(req *http.Request, err error) error {
+	u := req.URL
+	log.Printf("pumperly api request failed: %s %s://%s%s", req.Method, u.Scheme, u.Host, u.EscapedPath())
 	if errors.Is(err, context.Canceled) {
 		return errors.New("the request was cancelled")
 	}
@@ -140,9 +140,9 @@ func transportError(err error) error {
 	}
 	var opErr *net.OpError
 	if errors.As(err, &opErr) && opErr.Err != nil {
-		var sysErr *os.SyscallError
-		if errors.As(opErr.Err, &sysErr) {
-			return fmt.Errorf("could not reach the Pumperly API (%v)", sysErr.Err)
+		var errno syscall.Errno
+		if errors.As(opErr.Err, &errno) {
+			return fmt.Errorf("could not reach the Pumperly API (%v)", errno)
 		}
 	}
 	return errors.New("could not reach the Pumperly API")
@@ -187,6 +187,15 @@ func newAPIError(resp *http.Response, body []byte) *APIError {
 	}
 	if len(parts) > 0 {
 		msg += " (" + strings.Join(parts, "; ") + ")"
+	}
+	// A validation error can echo the request URL. Keep only the status
+	// if any query parameter appears in the message or its details.
+	if resp.Request != nil {
+		for key := range resp.Request.URL.Query() {
+			if strings.Contains(msg, key+"=") {
+				return e
+			}
+		}
 	}
 	e.Message = msg
 	return e
