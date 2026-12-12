@@ -54,23 +54,25 @@ func TestParseBBox(t *testing.T) {
 
 func TestGetStationsInArea_reports_capped_search(t *testing.T) {
 	for _, tc := range []struct {
-		name, body string
-		truncated  bool
+		name, body, wantNote string
 	}{
-		{"capped", `{"truncated":true,` + strings.TrimPrefix(strings.TrimSpace(nearestFixture), "{"), true},
-		{"absent", nearestFixture, false},
+		{"confirmed", stationCollection(20000, `"truncated":true,`), "API capped"},
+		{"flag below cap", stationCollection(3, `"truncated":true,`), "smaller"},
+		{"full without flag", stationCollection(20000, ""), "may be incomplete"},
+		{"below cap", stationCollection(19999, ""), ""},
+		{"explicit false", stationCollection(20000, `"truncated":false,`), ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			api := newFakeAPI(t, map[string]string{"GET /api/stations": tc.body})
 			_, h := NewGetStationsInArea(api.client())
-			res := as[map[string]any](t, call(t, h, map[string]any{"bbox": "-3.75,40.38,-3.65,40.45", "fuel": "B7"}))
-			if tc.truncated {
+			res := as[map[string]any](t, call(t, h, map[string]any{"bbox": "-3.75,40.38,-3.65,40.45", "fuel": "B7", "limit": 1}))
+			if tc.wantNote != "" {
 				note, _ := res["note"].(string)
-				if res["truncated"] != true || !strings.Contains(note, "smaller") {
+				if res["truncated"] != true || !strings.Contains(note, tc.wantNote) {
 					t.Errorf("missing capped-search warning: %v", res)
 				}
 			} else if _, flag := res["truncated"]; flag || res["note"] != nil {
-				t.Errorf("reported truncation without the API flag: %v", res)
+				t.Errorf("unexpected truncation: %v", res)
 			}
 		})
 	}

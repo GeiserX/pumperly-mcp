@@ -13,7 +13,7 @@ import (
 // maxRoutePoints is the API's limit (route-stations.ts MAX_COORDINATES).
 const maxRoutePoints = 2000
 
-// RouteCoverage warns when the API capped the corridor search.
+// RouteCoverage warns about confirmed or possible truncation.
 type RouteCoverage struct {
 	Truncated bool   `json:"truncated,omitempty"`
 	Note      string `json:"note,omitempty"`
@@ -29,7 +29,7 @@ func NewFindRouteStations(c *client.Client) (mcp.Tool, server.ToolHandlerFunc) {
 	opts := append(readOnlyTool("Fuel or EV stations along a route line"),
 		mcp.WithDescription("List the fuel stations or EV chargers within corridor_km of a route line you already have, cheapest first by default, with each station's km along the route. "+
 			"Most callers want cheapest_fuel_on_route, which takes place names and does the routing too. "+
-			"Prices are per litre (per kg for CNG, LNG and H2, per kWh for EV) in local currency. The API allows 30 route searches per minute. When the API capped the corridor search, the result has truncated: true and a note."),
+			"Prices are per litre (per kg for CNG, LNG and H2, per kWh for EV) in local currency. The API allows 30 route searches per minute. When truncated is true, the note explains whether the corridor search was capped or may be incomplete."),
 		mcp.WithObject("geometry",
 			mcp.Required(),
 			mcp.Properties(map[string]any{
@@ -104,11 +104,14 @@ func stationsAlongRoute(ctx context.Context, c *client.Client, line LineString, 
 	if err != nil {
 		return nil, RouteCoverage{}, err
 	}
-	st, truncated, err := decodeStationCollection(body, fuel, routeKm)
-	var coverage RouteCoverage
-	if truncated {
-		coverage.Truncated = true
-		coverage.Note = "Only part of the corridor was searched. Split the route or narrow the corridor to check for other stations."
+	st, status, err := decodeStationCollection(body, fuel, routeKm, routeStationCap)
+	coverage := RouteCoverage{Truncated: status != noTruncation}
+	const advice = " Split the route or narrow the corridor to check for other stations."
+	switch status {
+	case confirmedTruncation:
+		coverage.Note = "Only part of the corridor was searched." + advice
+	case possibleTruncation:
+		coverage.Note = "The corridor search reached the station limit and may be incomplete." + advice
 	}
 	return st, coverage, err
 }
