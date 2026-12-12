@@ -16,7 +16,9 @@ const crypto = require("crypto");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
+const http = require("http");
 const https = require("https");
+const tls = require("tls");
 
 const VERSION = require("./package.json").version;
 const REPO = "GeiserX/pumperly-mcp";
@@ -73,6 +75,60 @@ function expectedSha256(checksumsText, assetName) {
   throw new Error(`no checksum for ${assetName} in the bundled checksums.txt`);
 }
 
+function bypassProxy(target) {
+  const list = process.env.NO_PROXY || process.env.no_proxy || process.env.npm_config_noproxy || "";
+  return list.toLowerCase().split(/[,\s]+/).some((entry) => {
+    if (entry === "*") return true;
+    const port = entry.match(/:(\d+)$/);
+    if (port && port[1] !== (target.port || "443")) return false;
+    const host = entry.replace(/:\d+$/, "").replace(/^\*?\./, "");
+    return host && (target.hostname === host || target.hostname.endsWith("." + host));
+  });
+}
+
+// Each redirect gets its own agent so the next host can have a different bypass rule.
+function downloadAgent(target) {
+  const value = process.env.HTTPS_PROXY || process.env.https_proxy || process.env.npm_config_https_proxy;
+  if (!value || bypassProxy(target)) return false;
+
+  let proxy;
+  const authority = `${target.hostname}:${target.port || "443"}`;
+  const headers = { Host: authority };
+  try {
+    proxy = new URL(value);
+    if (proxy.username || proxy.password) {
+      const auth = decodeURIComponent(proxy.username) + ":" + decodeURIComponent(proxy.password);
+      headers["Proxy-Authorization"] = "Basic " + Buffer.from(auth).toString("base64");
+    }
+  } catch {
+    throw new Error("invalid HTTPS proxy URL");
+  }
+  if (proxy.protocol !== "http:" && proxy.protocol !== "https:") {
+    throw new Error("expected an HTTP or HTTPS proxy");
+  }
+
+  const transport = proxy.protocol === "https:" ? https : http;
+  const agent = new https.Agent();
+  agent.createConnection = (options, done) => {
+    const req = transport.request(proxy.origin, {
+      method: "CONNECT", path: authority, headers, agent: false, timeout: REQUEST_TIMEOUT_MS,
+    });
+    req.on("timeout", () => req.destroy(new Error("proxy CONNECT timed out")));
+    req.on("error", done);
+    req.on("connect", (res, socket, head) => {
+      if (res.statusCode !== 200) {
+        socket.destroy();
+        return done(new Error(`proxy CONNECT failed: HTTP ${res.statusCode}`));
+      }
+      if (head.length) socket.unshift(head);
+      // Verify the destination's certificate inside the tunnel.
+      done(null, tls.connect({ ...options, socket }));
+    });
+    req.end();
+  };
+  return agent;
+}
+
 // download streams url to dest over https only, following at most
 // MAX_REDIRECTS https redirects, capping the size, and resolves to the
 // sha256 of what was written.
@@ -90,7 +146,7 @@ function download(url, dest, redirects = 0) {
     if (redirects > MAX_REDIRECTS) {
       return reject(new Error(`too many redirects (>${MAX_REDIRECTS})`));
     }
-    const req = https.get(parsed, { timeout: REQUEST_TIMEOUT_MS }, (res) => {
+    const req = https.get(parsed, { agent: downloadAgent(parsed), timeout: REQUEST_TIMEOUT_MS }, (res) => {
       if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
         res.resume();
         const next = new URL(res.headers.location, parsed).toString();
