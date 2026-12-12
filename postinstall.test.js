@@ -141,3 +141,41 @@ test("download names the proxy when it cannot be reached", async (t) => {
     HTTPS_PROXY: `http://${via}`,
   }), /proxy connection failed/);
 });
+
+test("download checks an HTTPS proxy's certificate against the proxy's own name", async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pmcp-tlsproxy-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const pair = (name, san) => {
+    const key = path.join(dir, `${name}.key`);
+    const cert = path.join(dir, `${name}.pem`);
+    execFileSync("openssl", [
+      "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+      "-subj", `/CN=${name}`, "-addext", `subjectAltName=${san}`, "-keyout", key, "-out", cert,
+    ], { stdio: "ignore" });
+    return { key: fs.readFileSync(key), cert: fs.readFileSync(cert) };
+  };
+  // The destination is only reached through the tunnel, so its name never resolves.
+  const destination = "downloads.fixture.test";
+  const originTLS = pair("origin", `DNS:${destination}`);
+  const proxyTLS = pair("proxy", "DNS:localhost");
+  const ca = path.join(dir, "ca.pem");
+  fs.writeFileSync(ca, Buffer.concat([originTLS.cert, proxyTLS.cert]));
+
+  const origin = https.createServer(originTLS, (req, res) => res.end("archive"));
+  const proxy = https.createServer(proxyTLS);
+  const connects = [];
+  proxy.on("connect", (req, socket) => {
+    connects.push(req.url);
+    socket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
+    origin.emit("connection", socket);
+  });
+  await new Promise((resolve, reject) => proxy.once("error", reject).listen(0, "localhost", resolve));
+  t.after(() => proxy.close());
+
+  const dest = path.join(dir, "archive");
+  await downloadWithEnv(`https://${destination}/archive`, dest, {
+    HTTPS_PROXY: `https://localhost:${proxy.address().port}`, NODE_EXTRA_CA_CERTS: ca,
+  });
+  assert.deepStrictEqual(connects, [`${destination}:443`]);
+  assert.strictEqual(fs.readFileSync(dest, "utf8"), "archive");
+});
