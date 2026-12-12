@@ -22,7 +22,7 @@ func NewGetStationsInArea(c *client.Client) (mcp.Tool, server.ToolHandlerFunc) {
 		mcp.WithDescription("List the fuel stations or EV chargers inside a bounding box with current prices, cheapest first by default, plus the min, median and max price per currency. "+
 			"Use it for \"cheapest diesel in this town\". For a point and radius use find_nearest_stations; along a trip use cheapest_fuel_on_route. "+
 			"Prices are per litre (per kg for CNG, LNG and H2, per kWh for EV) in local currency. Keep the box city-sized: a whole-country box can exceed the 8 MB answer cap. "+
-			"When the API capped the search, the result has truncated: true and a note; make the box smaller to see every station."),
+			"When truncated is true, the note explains whether the search was capped or may be incomplete. Make the box smaller to see every station."),
 		mcp.WithString("bbox",
 			mcp.Required(),
 			mcp.Pattern(`^\s*-?\d+(\.\d+)?\s*,\s*-?\d+(\.\d+)?\s*,\s*-?\d+(\.\d+)?\s*,\s*-?\d+(\.\d+)?\s*$`),
@@ -63,14 +63,17 @@ func NewGetStationsInArea(c *client.Client) (mcp.Tool, server.ToolHandlerFunc) {
 		if err != nil {
 			return toolError(err)
 		}
-		st, truncated, err := decodeStationCollection(body, fuel, 0)
+		st, status, err := decodeStationCollection(body, fuel, 0, areaStationCap)
 		if err != nil {
 			return toolError(err)
 		}
-		var coverage RouteCoverage
-		if truncated {
-			coverage.Truncated = true
-			coverage.Note = "The API capped this search, so some stations in the box are missing. Make the box smaller to see every station."
+		coverage := RouteCoverage{Truncated: status != noTruncation}
+		const advice = " Make the box smaller to see every station."
+		switch status {
+		case confirmedTruncation:
+			coverage.Note = "The API capped this search, so some stations in the box are missing." + advice
+		case possibleTruncation:
+			coverage.Note = "The area search reached the station limit and may be incomplete." + advice
 		}
 		cLat, cLon := (bbox[1]+bbox[3])/2, (bbox[0]+bbox[2])/2
 		for i := range st {

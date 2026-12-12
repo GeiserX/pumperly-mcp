@@ -142,3 +142,8 @@ func as[T any](t *testing.T, res *mcp.CallToolResult) T {
 	}
 	return v
 }
+
+func stationCollection(count int, flag string) string {
+	const feature = `{"type":"Feature","properties":{"name":"Stop"}}`
+	return `{"type":"FeatureCollection",` + flag + `"features":[` + strings.Repeat(feature+",", count-1) + feature + `]}`
+}

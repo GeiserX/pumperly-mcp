@@ -78,11 +78,13 @@ func TestDownsample_keeps_ends_and_limit(t *testing.T) {
 
 func TestRouteToolsReportPartialCoverage(t *testing.T) {
 	for _, tc := range []struct {
-		name, body string
-		truncated  bool
+		name, body, wantNote string
 	}{
-		{"capped", `{"truncated":true,` + routeStationsFixture[1:], true},
-		{"absent", routeStationsFixture, false},
+		{"confirmed", stationCollection(5000, `"truncated":true,`), "part of the corridor"},
+		{"flag below cap", stationCollection(3, `"truncated":true,`), "part of the corridor"},
+		{"full without flag", stationCollection(5000, ""), "may be incomplete"},
+		{"below cap", stationCollection(4999, ""), ""},
+		{"explicit false", stationCollection(5000, `"truncated":false,`), ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			api := newFakeAPI(t, map[string]string{
@@ -99,9 +101,9 @@ func TestRouteToolsReportPartialCoverage(t *testing.T) {
 					"origin": "2,1", "destination": "4,3", "fuel": "B7", "limit": 1,
 				})),
 			} {
-				if tc.truncated {
+				if tc.wantNote != "" {
 					note, _ := result["note"].(string)
-					if result["truncated"] != true || !strings.Contains(note, "part of the corridor") {
+					if result["truncated"] != true || !strings.Contains(note, tc.wantNote) {
 						t.Errorf("%s missing partial coverage warning: %v", name, result)
 					}
 				} else if _, flag := result["truncated"]; flag || result["note"] != nil {

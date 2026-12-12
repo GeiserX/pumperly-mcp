@@ -81,18 +81,32 @@ type geoFeature struct {
 // decodeStations parses a Pumperly station FeatureCollection. routeKm, when
 // positive, turns each station's routeFraction into km along the route.
 func decodeStations(body []byte, fuel string, routeKm float64) ([]Station, error) {
-	st, _, err := decodeStationCollection(body, fuel, routeKm)
+	st, _, err := decodeStationCollection(body, fuel, routeKm, 0)
 	return st, err
 }
 
-func decodeStationCollection(body []byte, fuel string, routeKm float64) ([]Station, bool, error) {
+// Feature caps from the Pumperly API contract, before any tool display limit.
+const (
+	routeStationCap = 5_000  // POST /api/route-stations
+	areaStationCap  = 20_000 // GET /api/stations
+)
+
+type truncation int
+
+const (
+	noTruncation truncation = iota
+	possibleTruncation
+	confirmedTruncation
+)
+
+func decodeStationCollection(body []byte, fuel string, routeKm float64, featureCap int) ([]Station, truncation, error) {
 	var fc struct {
-		Truncated bool         `json:"truncated"`
+		Truncated *bool        `json:"truncated"`
 		Type      string       `json:"type"`
 		Features  []geoFeature `json:"features"`
 	}
 	if err := json.Unmarshal(body, &fc); err != nil || fc.Type != "FeatureCollection" {
-		return nil, false, fmt.Errorf("unexpected answer from the Pumperly API (not a station list)")
+		return nil, noTruncation, fmt.Errorf("unexpected answer from the Pumperly API (not a station list)")
 	}
 	unit := fuelUnit(fuel)
 	out := make([]Station, 0, len(fc.Features))
@@ -132,7 +146,15 @@ func decodeStationCollection(body []byte, fuel string, routeKm float64) ([]Stati
 		}
 		out = append(out, s)
 	}
-	return out, fc.Truncated, nil
+	// Older servers can omit the flag even when more matches exist.
+	switch {
+	case fc.Truncated != nil && *fc.Truncated:
+		return out, confirmedTruncation, nil
+	case fc.Truncated == nil && featureCap > 0 && len(fc.Features) == featureCap:
+		return out, possibleTruncation, nil
+	default:
+		return out, noTruncation, nil
+	}
 }
 
 // sortStations orders stations in place. Stations without the sort key go
