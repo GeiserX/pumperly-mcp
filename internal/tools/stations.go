@@ -3,6 +3,7 @@ package tools
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"sort"
 )
 
@@ -26,6 +27,8 @@ type Station struct {
 	PowerKw    *float64 `json:"power_kw,omitempty" jsonschema:"EV only: maximum charging power, kW"`
 	// EVFees are fees on top of the per-kWh price, as Pumperly reports them.
 	EVFees map[string]any `json:"ev_fees,omitempty"`
+
+	priceEUR *float64 // Only for ranking. Display prices in local currency.
 }
 
 // PriceSummary describes the prices of one currency in a result.
@@ -45,8 +48,9 @@ type StationList struct {
 	Unit   string `json:"unit" jsonschema:"What prices are per: L, kg or kWh"`
 	// SortBy is how Stations are ordered: price (cheapest first, unpriced
 	// last), distance or route (along the route).
-	SortBy string `json:"sort_by" jsonschema:"enum=price,enum=distance,enum=route"`
-	// Found is how many stations matched before the limit was applied.
+	SortBy           string `json:"sort_by" jsonschema:"enum=price,enum=distance,enum=route"`
+	PriceRankingNote string `json:"price_ranking_note,omitempty"`
+	// Found counts API candidates before the display limit.
 	Found    int            `json:"found"`
 	Returned int            `json:"returned"`
 	Prices   []PriceSummary `json:"prices"`
@@ -64,6 +68,7 @@ type geoFeature struct {
 		City          string         `json:"city"`
 		Country       string         `json:"country"`
 		Price         *float64       `json:"price"`
+		PriceEUR      *float64       `json:"priceEur"`
 		Currency      string         `json:"currency"`
 		ReportedAt    *string        `json:"reportedAt"`
 		DistanceKm    *float64       `json:"distanceKm"`
@@ -93,6 +98,7 @@ func decodeStations(body []byte, fuel string, routeKm float64) ([]Station, error
 			City:     p.City,
 			Country:  p.Country,
 			Price:    p.Price,
+			priceEUR: p.PriceEUR,
 			Currency: p.Currency,
 			Unit:     unit,
 			PowerKw:  p.PowerKw,
@@ -125,10 +131,17 @@ func decodeStations(body []byte, fuel string, routeKm float64) ([]Station, error
 
 // sortStations orders stations in place. Stations without the sort key go
 // last; ties keep the API's order.
-func sortStations(st []Station, by string) {
+func sortStations(st []Station, by string) string {
+	var nearest map[string]float64
+	if by == "price" {
+		nearest = currencyGroups(st)
+	}
 	key := func(s Station) *float64 {
 		switch by {
 		case "price":
+			if nearest == nil && s.Price != nil {
+				return s.priceEUR
+			}
 			return s.Price
 		case "route":
 			return s.RouteKm
@@ -143,10 +156,46 @@ func sortStations(st []Station, by string) {
 			return false
 		case b == nil:
 			return true
+		case nearest != nil && st[i].Currency != st[j].Currency:
+			x, y := st[i].Currency, st[j].Currency
+			if nearest[x] == nearest[y] {
+				return x < y
+			}
+			return nearest[x] < nearest[y]
 		default:
 			return *a < *b
 		}
 	})
+	if len(nearest) > 1 {
+		return "Some EUR conversions are missing. Prices are ranked within each currency, starting with the currency of the nearest priced station or first priced stop."
+	}
+	return ""
+}
+
+// currencyGroups returns nil when all priced stations can be ranked in EUR.
+// Otherwise order currencies by their closest station or first stop along the route.
+func currencyGroups(st []Station) map[string]float64 {
+	nearest := make(map[string]float64)
+	converted := true
+	for _, s := range st {
+		if s.Price == nil {
+			continue
+		}
+		converted = converted && s.priceEUR != nil
+		d := math.Inf(1)
+		if s.RouteKm != nil {
+			d = *s.RouteKm
+		} else if s.DistanceKm != nil {
+			d = *s.DistanceKm
+		}
+		if prev, ok := nearest[s.Currency]; !ok || d < prev {
+			nearest[s.Currency] = d
+		}
+	}
+	if converted {
+		return nil
+	}
+	return nearest
 }
 
 func summarisePrices(st []Station) []PriceSummary {
@@ -177,7 +226,6 @@ func summarisePrices(st []Station) []PriceSummary {
 
 // newStationList sorts, summarises and cuts a station slice to limit.
 func newStationList(st []Station, fuel, sortBy string, limit int) StationList {
-	sortStations(st, sortBy)
 	l := StationList{
 		Fuel:   fuel,
 		Unit:   fuelUnit(fuel),
@@ -185,6 +233,7 @@ func newStationList(st []Station, fuel, sortBy string, limit int) StationList {
 		Found:  len(st),
 		Prices: summarisePrices(st),
 	}
+	l.PriceRankingNote = sortStations(st, sortBy)
 	if limit > 0 && len(st) > limit {
 		st = st[:limit]
 	}

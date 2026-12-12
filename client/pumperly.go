@@ -229,12 +229,20 @@ func (c *Client) GetExchangeRates(ctx context.Context) ([]byte, error) {
 // FindNearestStations queries for fuel stations near a coordinate, nearest
 // first.
 func (c *Client) FindNearestStations(ctx context.Context, lat, lon float64, fuel string, radiusKm float64, limit int) ([]byte, error) {
+	return c.FindNearestStationsSorted(ctx, lat, lon, fuel, radiusKm, limit, "distance")
+}
+
+// FindNearestStationsSorted asks the API to sort before limiting the results.
+func (c *Client) FindNearestStationsSorted(ctx context.Context, lat, lon float64, fuel string, radiusKm float64, limit int, sortBy string) ([]byte, error) {
 	q := url.Values{}
 	q.Set("lat", strconv.FormatFloat(lat, 'f', -1, 64))
 	q.Set("lon", strconv.FormatFloat(lon, 'f', -1, 64))
 	q.Set("fuel", fuel)
 	q.Set("radius_km", strconv.FormatFloat(radiusKm, 'f', -1, 64))
 	q.Set("limit", strconv.Itoa(limit))
+	if sortBy == "price" {
+		q.Set("sort", "price")
+	}
 	return c.doGet(ctx, "/api/stations/nearest", q)
 }
 
