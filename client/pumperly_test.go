@@ -590,3 +590,34 @@ func TestGeocodeErrorsOmitQuery(t *testing.T) {
 		})
 	}
 }
+
+func TestTransportErrorLogsCauseWithoutQuery(t *testing.T) {
+	var logs strings.Builder
+	defer log.SetOutput(log.Writer())
+	log.SetOutput(&logs)
+
+	srv := httptest.NewServer(http.NotFoundHandler())
+	base := srv.URL
+	srv.Close() // nothing listens on this address any more
+
+	lat := 12.34567
+	if _, err := New(base).Geocode(context.Background(), "PrivatePlace", &lat, nil); err == nil {
+		t.Fatal("expected request to fail")
+	}
+	out := logs.String()
+	if !strings.Contains(out, "refused") {
+		t.Errorf("log does not say why the request failed: %q", out)
+	}
+	for _, part := range []string{"?", "lat=", "12.34567", "PrivatePlace"} {
+		if strings.Contains(out, part) {
+			t.Errorf("query leaked in log %q", out)
+		}
+	}
+}
+
+func TestTransportCauseWithholdsQueryText(t *testing.T) {
+	err := &url.Error{Op: "Get", URL: "https://example.test/api?lat=1", Err: errors.New(`redirect to "/x?lat=1" blocked`)}
+	if got := transportCause(err); got != "detail withheld" {
+		t.Errorf("transportCause = %q, want withheld", got)
+	}
+}
