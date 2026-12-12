@@ -13,6 +13,17 @@ import (
 // maxRoutePoints is the API's limit (route-stations.ts MAX_COORDINATES).
 const maxRoutePoints = 2000
 
+// RouteCoverage warns when the API capped the corridor search.
+type RouteCoverage struct {
+	Truncated bool   `json:"truncated,omitempty"`
+	Note      string `json:"note,omitempty"`
+}
+
+type routeStationResult struct {
+	StationList
+	RouteCoverage
+}
+
 // NewFindRouteStations builds the Tool definition plus its handler.
 func NewFindRouteStations(c *client.Client) (mcp.Tool, server.ToolHandlerFunc) {
 	opts := append(readOnlyTool("Fuel or EV stations along a route line"),
@@ -44,7 +55,7 @@ func NewFindRouteStations(c *client.Client) (mcp.Tool, server.ToolHandlerFunc) {
 			mcp.Description("How many stations to return, 1 to 50. Default 10.")),
 		mcp.WithString("sort_by", mcp.Enum("price", "route"), mcp.DefaultString("price"),
 			mcp.Description("price (cheapest first, default) or route (in driving order from the start).")),
-		mcp.WithOutputSchema[StationList](),
+		mcp.WithOutputSchema[routeStationResult](),
 	)
 	tool := mcp.NewTool("find_route_stations", opts...)
 
@@ -69,11 +80,14 @@ func NewFindRouteStations(c *client.Client) (mcp.Tool, server.ToolHandlerFunc) {
 		if err != nil {
 			return toolError(err)
 		}
-		st, err := stationsAlongRoute(ctx, c, line, fuel, corridorKm, lineLengthKm(line))
+		st, coverage, err := stationsAlongRoute(ctx, c, line, fuel, corridorKm, lineLengthKm(line))
 		if err != nil {
 			return toolError(err)
 		}
-		return structured(newStationList(st, fuel, sortBy, limit))
+		return structured(routeStationResult{
+			StationList:   newStationList(st, fuel, sortBy, limit),
+			RouteCoverage: coverage,
+		})
 	}
 
 	return tool, handler
@@ -85,12 +99,18 @@ type routeStationsRequest struct {
 	CorridorKm float64    `json:"corridorKm"`
 }
 
-func stationsAlongRoute(ctx context.Context, c *client.Client, line LineString, fuel string, corridorKm, routeKm float64) ([]Station, error) {
+func stationsAlongRoute(ctx context.Context, c *client.Client, line LineString, fuel string, corridorKm, routeKm float64) ([]Station, RouteCoverage, error) {
 	body, err := c.FindRouteStations(ctx, routeStationsRequest{Geometry: line, Fuel: fuel, CorridorKm: corridorKm})
 	if err != nil {
-		return nil, err
+		return nil, RouteCoverage{}, err
 	}
-	return decodeStations(body, fuel, routeKm)
+	st, truncated, err := decodeStationCollection(body, fuel, routeKm)
+	var coverage RouteCoverage
+	if truncated {
+		coverage.Truncated = true
+		coverage.Note = "Only part of the corridor was searched. Split the route or narrow the corridor to check for other stations."
+	}
+	return st, coverage, err
 }
 
 // parseLineString reads a GeoJSON LineString object (or the same object as a
