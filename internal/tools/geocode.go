@@ -18,6 +18,7 @@ type GeocodeResult struct {
 
 // NewGeocode builds the Tool definition plus its handler.
 func NewGeocode(c *client.Client) (mcp.Tool, server.ToolHandlerFunc) {
+	const maxMatches = 5 // The API returns at most five candidates per query.
 	opts := append(readOnlyTool("Geocode a place name"),
 		mcp.WithDescription("Turn a place name or address into coordinates (lat, lon), best match first. "+
 			"The station and route tools already accept place names, so call this only to pick between ambiguous places or to get coordinates for a bbox. "+
@@ -32,8 +33,8 @@ func NewGeocode(c *client.Client) (mcp.Tool, server.ToolHandlerFunc) {
 			mcp.Description("Optional latitude to prefer nearby results. Give with lon.")),
 		mcp.WithNumber("lon", mcp.Min(-180), mcp.Max(180),
 			mcp.Description("Optional longitude to prefer nearby results. Give with lat.")),
-		mcp.WithInteger("limit", mcp.Min(1), mcp.Max(10), mcp.DefaultNumber(5),
-			mcp.Description("How many matches to return, 1 to 10. Default 5.")),
+		mcp.WithInteger("limit", mcp.Min(1), mcp.Max(maxMatches), mcp.DefaultNumber(maxMatches),
+			mcp.Description("Return up to 5 matches, best match first. Default 5.")),
 		mcp.WithOutputSchema[GeocodeResult](),
 	)
 	tool := mcp.NewTool("geocode", opts...)
@@ -51,7 +52,7 @@ func NewGeocode(c *client.Client) (mcp.Tool, server.ToolHandlerFunc) {
 		if err != nil {
 			return toolError(err)
 		}
-		limit, err := optionalInt(req, "limit", 5, 1, 10)
+		limit, err := optionalInt(req, "limit", maxMatches, 1, maxMatches)
 		if err != nil {
 			return toolError(err)
 		}
