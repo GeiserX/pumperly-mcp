@@ -11,12 +11,18 @@ import (
 	"github.com/mark3labs/mcp-go/server"
 )
 
+type areaStationResult struct {
+	StationList
+	RouteCoverage
+}
+
 // NewGetStationsInArea builds the Tool definition plus its handler.
 func NewGetStationsInArea(c *client.Client) (mcp.Tool, server.ToolHandlerFunc) {
 	opts := append(readOnlyTool("Fuel or EV stations in an area"),
 		mcp.WithDescription("List the fuel stations or EV chargers inside a bounding box with current prices, cheapest first by default, plus the min, median and max price per currency. "+
 			"Use it for \"cheapest diesel in this town\". For a point and radius use find_nearest_stations; along a trip use cheapest_fuel_on_route. "+
-			"Prices are per litre (per kg for CNG, LNG and H2, per kWh for EV) in local currency. Keep the box city-sized: a whole-country box can exceed the 8 MB answer cap."),
+			"Prices are per litre (per kg for CNG, LNG and H2, per kWh for EV) in local currency. Keep the box city-sized: a whole-country box can exceed the 8 MB answer cap. "+
+			"When the API capped the search, the result has truncated: true and a note; make the box smaller to see every station."),
 		mcp.WithString("bbox",
 			mcp.Required(),
 			mcp.Pattern(`^\s*-?\d+(\.\d+)?\s*,\s*-?\d+(\.\d+)?\s*,\s*-?\d+(\.\d+)?\s*,\s*-?\d+(\.\d+)?\s*$`),
@@ -27,7 +33,7 @@ func NewGetStationsInArea(c *client.Client) (mcp.Tool, server.ToolHandlerFunc) {
 			mcp.Description("How many stations to return, 1 to 100. Default 20.")),
 		mcp.WithString("sort_by", mcp.Enum("price", "distance"), mcp.DefaultString("price"),
 			mcp.Description("price (cheapest first, default) or distance (from the centre of the box).")),
-		mcp.WithOutputSchema[StationList](),
+		mcp.WithOutputSchema[areaStationResult](),
 	)
 	tool := mcp.NewTool("get_stations_in_area", opts...)
 
@@ -57,16 +63,24 @@ func NewGetStationsInArea(c *client.Client) (mcp.Tool, server.ToolHandlerFunc) {
 		if err != nil {
 			return toolError(err)
 		}
-		st, err := decodeStations(body, fuel, 0)
+		st, truncated, err := decodeStationCollection(body, fuel, 0)
 		if err != nil {
 			return toolError(err)
+		}
+		var coverage RouteCoverage
+		if truncated {
+			coverage.Truncated = true
+			coverage.Note = "The API capped this search, so some stations in the box are missing. Make the box smaller to see every station."
 		}
 		cLat, cLon := (bbox[1]+bbox[3])/2, (bbox[0]+bbox[2])/2
 		for i := range st {
 			d := round(haversineKm(cLat, cLon, st[i].Lat, st[i].Lon), 2)
 			st[i].DistanceKm = &d
 		}
-		return structured(newStationList(st, fuel, sortBy, limit))
+		return structured(areaStationResult{
+			StationList:   newStationList(st, fuel, sortBy, limit),
+			RouteCoverage: coverage,
+		})
 	}
 
 	return tool, handler
