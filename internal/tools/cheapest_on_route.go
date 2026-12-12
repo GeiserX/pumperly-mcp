@@ -10,6 +10,7 @@ import (
 
 // RouteFuelResult is the structured result of cheapest_fuel_on_route.
 type RouteFuelResult struct {
+	RouteCoverage
 	Origin      Place       `json:"origin"`
 	Destination Place       `json:"destination"`
 	DistanceKm  float64     `json:"distance_km"`
@@ -75,11 +76,13 @@ func NewCheapestFuelOnRoute(c *client.Client) (mcp.Tool, server.ToolHandlerFunc)
 		}
 		r := routes[0]
 		line := LineString{Type: "LineString", Coordinates: downsample(r.Geometry.Coordinates, maxRoutePoints)}
-		st, err := stationsAlongRoute(ctx, c, line, fuel, corridorKm, r.Distance)
+		st, coverage, err := stationsAlongRoute(ctx, c, line, fuel, corridorKm, r.Distance)
 		if err != nil {
 			return toolError(err)
 		}
 		return structured(RouteFuelResult{
+			RouteCoverage: coverage,
+
 			Origin:      origin,
 			Destination: dest,
 			DistanceKm:  round(r.Distance, 1),
