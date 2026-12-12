@@ -29,7 +29,7 @@ func NewFindRouteStations(c *client.Client) (mcp.Tool, server.ToolHandlerFunc) {
 	opts := append(readOnlyTool("Fuel or EV stations along a route line"),
 		mcp.WithDescription("List the fuel stations or EV chargers within corridor_km of a route line you already have, cheapest first by default, with each station's km along the route. "+
 			"Most callers want cheapest_fuel_on_route, which takes place names and does the routing too. "+
-			"Prices are per litre (per kg for CNG, LNG and H2, per kWh for EV) in local currency. The API allows 30 route searches per minute."),
+			"Prices are per litre (per kg for CNG, LNG and H2, per kWh for EV) in local currency. The API allows 30 route searches per minute. When the API capped the corridor search, the result has truncated: true and a note."),
 		mcp.WithObject("geometry",
 			mcp.Required(),
 			mcp.Properties(map[string]any{
