@@ -78,13 +78,53 @@ func TestHTTP_rejects_cross_origin_browser_requests(t *testing.T) {
 	}
 }
 
-func TestHTTP_trusted_origin_is_allowed(t *testing.T) {
-	h := newTestHandler(t, HTTPOptions{AllowedOrigins: []string{"https://app.example"}})
-	r := modernRequest(strings.NewReader(modernToolsList))
-	r.Header.Set("Origin", "https://app.example")
-	r.Header.Set("Sec-Fetch-Site", "cross-site")
-	if w := serve(h, r); w.Code != http.StatusOK {
-		t.Errorf("status = %d, want 200", w.Code)
+func TestHTTP_browser_origins(t *testing.T) {
+	opts := HTTPOptions{AuthToken: "test-token", AllowedOrigins: []string{"https://app.example"}}
+	h := newTestHandler(t, opts)
+	origin := opts.AllowedOrigins[0]
+	headers := "Authorization, Content-Type, Mcp-Session-Id, Mcp-Protocol-Version, Last-Event-ID, Mcp-Method, Mcp-Name"
+	preflight := func(from string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodOptions, "/mcp", nil)
+		r.Header.Set("Origin", from)
+		r.Header.Set("Access-Control-Request-Method", "POST")
+		r.Header.Set("Access-Control-Request-Headers", headers)
+		return serve(h, r)
+	}
+	w := preflight(origin)
+	if w.Code != http.StatusNoContent || w.Header().Get("Access-Control-Allow-Origin") != origin ||
+		w.Header().Get("Vary") != "Origin" || !strings.Contains(w.Header().Get("Access-Control-Allow-Methods"), "POST") {
+		t.Errorf("preflight = %d, headers %v", w.Code, w.Header())
+	}
+	for _, name := range strings.Split(headers, ", ") {
+		if !strings.Contains(w.Header().Get("Access-Control-Allow-Headers"), name) {
+			t.Errorf("preflight missing %s", name)
+		}
+	}
+	if w := preflight(origin + ":9000"); w.Header().Get("Access-Control-Allow-Origin") != "" {
+		t.Errorf("untrusted preflight = %v", w.Header())
+	}
+
+	for _, tc := range []struct {
+		from, token, allow string
+		status             int
+	}{
+		{origin, "", origin, http.StatusUnauthorized},
+		{origin, opts.AuthToken, origin, http.StatusOK},
+		{origin + ":9000", opts.AuthToken, "", http.StatusForbidden},
+	} {
+		r := modernRequest(strings.NewReader(modernToolsList))
+		r.Header.Set("Origin", tc.from)
+		r.Header.Set("Sec-Fetch-Site", "cross-site")
+		if tc.token != "" {
+			r.Header.Set("Authorization", "Bearer "+tc.token)
+		}
+		w := serve(h, r)
+		if w.Code != tc.status || w.Header().Get("Access-Control-Allow-Origin") != tc.allow {
+			t.Errorf("POST from %q = %d, headers %v", tc.from, w.Code, w.Header())
+		}
+		if tc.status == http.StatusOK && (w.Header().Get("Access-Control-Expose-Headers") != "Mcp-Session-Id" || w.Header().Get("Vary") != "Origin") {
+			t.Errorf("POST headers = %v", w.Header())
+		}
 	}
 }
 
