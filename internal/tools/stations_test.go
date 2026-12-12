@@ -1,6 +1,9 @@
 package tools
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func f(v float64) *float64 { return &v }
 
@@ -64,5 +67,30 @@ func TestPriceFallbackGroupsByNearestCurrency(t *testing.T) {
 	}, "B7", "price", 1)
 	if got := list.Stations[0]; got.Currency != "EUR" || *got.Price != 1.799 {
 		t.Errorf("first station = %+v", got)
+	}
+}
+
+func TestPriceRankingWithPartialConversions(t *testing.T) {
+	list := newStationList([]Station{
+		{Name: "unpriced"},
+		{Name: "local high", Currency: "PLN", Price: f(5), RouteKm: f(1)},
+		{Name: "local other", Currency: "CHF", Price: f(1), RouteKm: f(2)},
+		{Name: "local low", Currency: "PLN", Price: f(4), RouteKm: f(3)},
+		{Name: "first tie", Currency: "EUR", Price: f(2), priceEUR: f(2), RouteKm: f(4)},
+		{Name: "second tie", Currency: "CHF", Price: f(1.9), priceEUR: f(2), RouteKm: f(5)},
+		{Name: "cheaper", Currency: "PLN", Price: f(6), priceEUR: f(1.5), RouteKm: f(6)},
+		{Name: "free", Currency: "EUR", Price: f(0), priceEUR: f(0), RouteKm: f(7)},
+	}, "EV", "price", 0)
+	want := []string{"free", "cheaper", "first tie", "second tie", "local low", "local high", "local other", "unpriced"}
+	if list.Found != len(want) || len(list.Stations) != len(want) || len(list.Prices) != 3 || list.Prices[2].Count != 3 {
+		t.Fatalf("unexpected counts: %+v", list)
+	}
+	for i, name := range want {
+		if got := list.Stations[i].Name; got != name {
+			t.Errorf("station %d = %q, want %q", i, got, name)
+		}
+	}
+	if !strings.Contains(list.PriceRankingNote, "EUR") || !strings.Contains(list.PriceRankingNote, "grouped by currency") {
+		t.Errorf("ranking note = %q", list.PriceRankingNote)
 	}
 }

@@ -108,11 +108,12 @@ func TestFindNearestStations_rejects_a_non_geojson_answer(t *testing.T) {
 
 func TestNearestPricesAcrossCurrencies(t *testing.T) {
 	for _, tc := range []struct {
-		name, conversion, want string
+		name, conversion string
+		wantNote         bool
 	}{
-		{"converted", `,"priceEur":1.899`, "EUR"},
-		{"missing", "", "CHF"},
-		{"null", `,"priceEur":null`, "CHF"},
+		{"converted", `,"priceEur":1.899`, false},
+		{"missing", "", true},
+		{"null", `,"priceEur":null`, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			body := `{"type":"FeatureCollection","features":[
@@ -126,11 +127,11 @@ func TestNearestPricesAcrossCurrencies(t *testing.T) {
 			if q := api.last(t, "/api/stations/nearest").Query; q["sort"] != "price" || q["limit"] != "50" {
 				t.Errorf("query = %v", q)
 			}
-			if (res.PriceRankingNote != "") != (tc.want == "CHF") {
+			if (res.PriceRankingNote != "") != tc.wantNote {
 				t.Errorf("unexpected ranking note %q", res.PriceRankingNote)
 			}
-			if res.Found != 3 || len(res.Prices) != 2 || len(res.Stations) != 1 || res.Stations[0].Currency != tc.want {
-				t.Errorf("list = %+v, want %s first", res, tc.want)
+			if res.Found != 3 || len(res.Prices) != 2 || len(res.Stations) != 1 || res.Stations[0].Currency != "EUR" {
+				t.Errorf("list = %+v, want EUR first", res)
 			}
 		})
 	}

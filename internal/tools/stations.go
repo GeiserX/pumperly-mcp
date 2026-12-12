@@ -139,15 +139,13 @@ func decodeStationCollection(body []byte, fuel string, routeKm float64) ([]Stati
 // last; ties keep the API's order.
 func sortStations(st []Station, by string) string {
 	var nearest map[string]float64
+	var hasEUR bool
 	if by == "price" {
-		nearest = currencyGroups(st)
+		nearest, hasEUR = currencyGroups(st)
 	}
 	key := func(s Station) *float64 {
 		switch by {
 		case "price":
-			if nearest == nil && s.Price != nil {
-				return s.priceEUR
-			}
 			return s.Price
 		case "route":
 			return s.RouteKm
@@ -162,7 +160,10 @@ func sortStations(st []Station, by string) string {
 			return false
 		case b == nil:
 			return true
-		case nearest != nil && st[i].Currency != st[j].Currency:
+		case by == "price" && (st[i].priceEUR != nil || st[j].priceEUR != nil):
+			x, y := st[i].priceEUR, st[j].priceEUR
+			return x != nil && (y == nil || *x < *y)
+		case by == "price" && st[i].Currency != st[j].Currency:
 			x, y := st[i].Currency, st[j].Currency
 			if nearest[x] == nearest[y] {
 				return x < y
@@ -172,22 +173,27 @@ func sortStations(st []Station, by string) string {
 			return *a < *b
 		}
 	})
+	if hasEUR && len(nearest) > 0 {
+		return "Comparable prices are ranked in EUR first. Prices without a conversion follow, grouped by currency."
+	}
 	if len(nearest) > 1 {
 		return "Some EUR conversions are missing. Prices are ranked within each currency, starting with the currency of the nearest priced station or first priced stop."
 	}
 	return ""
 }
 
-// currencyGroups returns nil when all priced stations can be ranked in EUR.
-// Otherwise order currencies by their closest station or first stop along the route.
-func currencyGroups(st []Station) map[string]float64 {
-	nearest := make(map[string]float64)
-	converted := true
+// currencyGroups orders only prices without a conversion by their nearest
+// station or first stop. Comparable prices form a separate group.
+func currencyGroups(st []Station) (nearest map[string]float64, hasEUR bool) {
+	nearest = make(map[string]float64)
 	for _, s := range st {
 		if s.Price == nil {
 			continue
 		}
-		converted = converted && s.priceEUR != nil
+		if s.priceEUR != nil {
+			hasEUR = true
+			continue
+		}
 		d := math.Inf(1)
 		if s.RouteKm != nil {
 			d = *s.RouteKm
@@ -198,10 +204,7 @@ func currencyGroups(st []Station) map[string]float64 {
 			nearest[s.Currency] = d
 		}
 	}
-	if converted {
-		return nil
-	}
-	return nearest
+	return nearest, hasEUR
 }
 
 func summarisePrices(st []Station) []PriceSummary {
