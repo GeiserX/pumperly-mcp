@@ -36,7 +36,7 @@ Client configuration (the `mcpServers` format that Claude Desktop, Cursor and ot
 ```yaml
 services:
   pumperly-mcp:
-    image: drumsergio/pumperly-mcp:v0.3.0
+    image: drumsergio/pumperly-mcp:v0.3.1
     ports:
       - "127.0.0.1:8080:8080"
     environment:
@@ -60,7 +60,7 @@ The image listens on `0.0.0.0:8080` inside the container, so it requires a token
 
 A browser app on another origin also needs its origin in `MCP_ALLOWED_ORIGINS`. To expose the server beyond the host, put it behind a reverse proxy with TLS and keep the token.
 
-For stdio (the default transport), run `docker run -i --rm -e TRANSPORT=stdio drumsergio/pumperly-mcp:v0.3.0`.
+For stdio (the default transport), run `docker run -i --rm -e TRANSPORT=stdio drumsergio/pumperly-mcp:v0.3.1`.
 
 ## Build from source
 
