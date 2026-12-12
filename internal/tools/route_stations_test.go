@@ -2,6 +2,7 @@ package tools
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 )
 
@@ -72,5 +73,51 @@ func TestDownsample_keeps_ends_and_limit(t *testing.T) {
 	}
 	if short := downsample(pts[:10], 2000); len(short) != 10 {
 		t.Errorf("short line changed: %d", len(short))
+	}
+}
+
+func TestRouteToolsReportPartialCoverage(t *testing.T) {
+	for _, tc := range []struct {
+		name, body string
+		truncated  bool
+	}{
+		{"capped", `{"truncated":true,` + routeStationsFixture[1:], true},
+		{"absent", routeStationsFixture, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			api := newFakeAPI(t, map[string]string{
+				"POST /api/route":          routeFixture,
+				"POST /api/route-stations": tc.body,
+			})
+			_, find := NewFindRouteStations(api.client())
+			_, cheapest := NewCheapestFuelOnRoute(api.client())
+			for name, result := range map[string]map[string]any{
+				"find": as[map[string]any](t, call(t, find, map[string]any{
+					"geometry": `{"type":"LineString","coordinates":[[1,2],[3,4]]}`, "fuel": "B7", "limit": 1,
+				})),
+				"cheapest": as[map[string]any](t, call(t, cheapest, map[string]any{
+					"origin": "2,1", "destination": "4,3", "fuel": "B7", "limit": 1,
+				})),
+			} {
+				if tc.truncated {
+					note, _ := result["note"].(string)
+					if result["truncated"] != true || !strings.Contains(note, "part of the corridor") {
+						t.Errorf("%s missing partial coverage warning: %v", name, result)
+					}
+				} else if _, flag := result["truncated"]; flag || result["note"] != nil {
+					t.Errorf("%s reported truncation for a display limit: %v", name, result)
+				}
+			}
+		})
+	}
+}
+
+func TestRouteCoverageInOutputSchemas(t *testing.T) {
+	find, _ := NewFindRouteStations(nil)
+	cheapest, _ := NewCheapestFuelOnRoute(nil)
+	for _, key := range []string{"stations", "truncated", "note"} {
+		if find.OutputSchema.Properties[key] == nil || cheapest.OutputSchema.Properties[key] == nil {
+			t.Errorf("missing route result property %q", key)
+		}
 	}
 }

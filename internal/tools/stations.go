@@ -76,12 +76,18 @@ type geoFeature struct {
 // decodeStations parses a Pumperly station FeatureCollection. routeKm, when
 // positive, turns each station's routeFraction into km along the route.
 func decodeStations(body []byte, fuel string, routeKm float64) ([]Station, error) {
+	st, _, err := decodeStationCollection(body, fuel, routeKm)
+	return st, err
+}
+
+func decodeStationCollection(body []byte, fuel string, routeKm float64) ([]Station, bool, error) {
 	var fc struct {
-		Type     string       `json:"type"`
-		Features []geoFeature `json:"features"`
+		Truncated bool         `json:"truncated"`
+		Type      string       `json:"type"`
+		Features  []geoFeature `json:"features"`
 	}
 	if err := json.Unmarshal(body, &fc); err != nil || fc.Type != "FeatureCollection" {
-		return nil, fmt.Errorf("unexpected answer from the Pumperly API (not a station list)")
+		return nil, false, fmt.Errorf("unexpected answer from the Pumperly API (not a station list)")
 	}
 	unit := fuelUnit(fuel)
 	out := make([]Station, 0, len(fc.Features))
@@ -120,7 +126,7 @@ func decodeStations(body []byte, fuel string, routeKm float64) ([]Station, error
 		}
 		out = append(out, s)
 	}
-	return out, nil
+	return out, fc.Truncated, nil
 }
 
 // sortStations orders stations in place. Stations without the sort key go
