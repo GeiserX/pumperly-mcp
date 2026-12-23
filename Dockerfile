@@ -10,7 +10,7 @@ RUN CGO_ENABLED=0 go build -trimpath \
       -ldflags "-s -w -X github.com/geiserx/pumperly-mcp/version.Version=${VERSION} -X github.com/geiserx/pumperly-mcp/version.Commit=${COMMIT}" \
       -o /out/pumperly-mcp ./cmd/server
 
-FROM alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
+FROM alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
 # The base image can lag the CA bundle; take the current one, which drops
 # the compromised eMudhra (emSign) intermediates.
 RUN apk upgrade --no-cache ca-certificates-bundle \
